@@ -31,7 +31,8 @@ required_vars = {
 
 missing_vars = [var for var, value in required_vars.items() if not value]
 if missing_vars:
-    raise ValueError(f"Missing required environment variables: {', '.join(missing_vars)}")
+    logging.warning(f"Missing required environment variables: {', '.join(missing_vars)}. "
+                    "Endpoints will return configuration error responses until all variables are set.")
 
 # Octopus Go Tariff Rates
 ELECTRICITY_RATE_PEAK = float(os.getenv('ELECTRICITY_RATE_PEAK', '0.2957'))
@@ -53,6 +54,11 @@ MAX_PAGE_SIZE = 200
 # Set up logging for production
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def check_config_missing():
+    """Return list of missing env vars, or empty list if all are configured."""
+    return [var for var, value in required_vars.items() if not value]
 
 
 def is_off_peak_period(dt: datetime) -> bool:
@@ -684,6 +690,14 @@ def trmnl_display():
     Returns:
         JSON object with flat structure suitable for TRMNL templates
     """
+    config_missing = check_config_missing()
+    if config_missing:
+        logger.error(f"Cannot serve /trmnl - missing env vars: {config_missing}")
+        return jsonify({
+            "error": f"Server configuration incomplete - missing: {', '.join(config_missing)}",
+            "timestamp": datetime.now(timezone.utc).isoformat()
+        }), 503
+
     use_mock = validate_mock_param(request.args.get('mock', 'false'))
 
     # Get energy data with smart fallback
